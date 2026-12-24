@@ -61,6 +61,9 @@ exports.parsePayload = (data) => {
     };
   }
 
+  // Known magic with an unsupported version must be rejected, never parsed as V1
+  if (hasMagic) throw new Error('Unsupported payload version');
+
   // V1 legacy (no header)
   if (data.length < MIN_PAYLOAD_SIZE) throw new Error('Payload too small');
 

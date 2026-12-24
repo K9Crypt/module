@@ -5,6 +5,8 @@ const {
   MAX_CIPHERTEXT_SIZE, MIN_V5_PAYLOAD_SIZE
 } = require('../../constants');
 
+const { OptionError } = require('../errors');
+
 const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const MAX_BASE64_LEN = Math.ceil(MAX_CIPHERTEXT_SIZE / 3) * 4;
 
@@ -14,7 +16,7 @@ exports.decodePayload = (ciphertext) => {
     return Buffer.from(ciphertext);
   }
 
-  if (typeof ciphertext !== 'string') throw new TypeError('ciphertext must be a base64 string or Buffer');
+  if (typeof ciphertext !== 'string') throw new OptionError('ciphertext must be a base64 string or Buffer');
 
   const s = ciphertext.trim();
   if (!s.length) throw new Error('Payload is empty');

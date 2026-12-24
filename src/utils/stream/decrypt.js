@@ -3,15 +3,18 @@ const { Readable, pipeline } = require('stream');
 const { derivePayloadKey, hkdfExpandKey } = require('../keyDerivation');
 const { verifyMacHash } = require('../hashing');
 const { reverseBuffer } = require('../math');
-const { hasKeyedMacIntegrity, resolveCipherAlg, createCollectTransform } = require('./shared');
+const { PAYLOAD_VERSION_V4 } = require('../../constants');
+const { resolveCipherAlg, createCollectTransform } = require('./shared');
 
 // Legacy decrypt stream (5-chain AES)
+// `version` must be supplied explicitly: passing the payload object used to make
+// `hasKeyedMacIntegrity()` compare `undefined >= 4`, which silently skipped the MAC.
 exports.decryptStream = async (encryptedData, secretKey, onProgress) => {
-  const { salt, iv1, iv2, iv3, iv4, iv5, encrypted, tag1, header, timeMetadata, body, dataHash, argon2Salt } = encryptedData;
+  const { salt, iv1, iv2, iv3, iv4, iv5, encrypted, tag1, header, timeMetadata, body, dataHash, argon2Salt, version } = encryptedData;
   const key = await derivePayloadKey(secretKey, salt, timeMetadata);
 
   try {
-    if (hasKeyedMacIntegrity(encryptedData) && !verifyMacHash(body, dataHash, argon2Salt, key)) {
+    if (version >= PAYLOAD_VERSION_V4 && !verifyMacHash(body, dataHash, argon2Salt, key)) {
       throw new Error('Data integrity check failed');
     }
   } catch (e) { key.fill(0); throw e; }
@@ -43,14 +46,13 @@ exports.decryptStream = async (encryptedData, secretKey, onProgress) => {
 // V5 decrypt stream (single AEAD)
 exports.decryptStreamV5 = async (payload, masterKey, onProgress) => {
   const { salt, iv, ciphertext, tag, header, timeMetadata, body, dataHash, integritySalt } = payload;
+  const alg = resolveCipherAlg(timeMetadata.cipherId);
   const msgKey = hkdfExpandKey(masterKey, salt, timeMetadata);
 
   if (!verifyMacHash(body, dataHash, integritySalt, msgKey)) {
     msgKey.fill(0);
     throw new Error('Data integrity check failed');
   }
-
-  const alg = resolveCipherAlg(timeMetadata.cipherId);
 
   return new Promise((resolve, reject) => {
     try {

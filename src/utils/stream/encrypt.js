@@ -61,8 +61,8 @@ exports.encryptStream = async (inputStream, secretKey, onProgress, timePayload =
 exports.encryptStreamV5 = async (inputStream, masterKey, onProgress, timePayload) => {
   const salt = crypto.randomBytes(SALT_SIZE);
   const iv = crypto.randomBytes(IV_SIZE_V5);
-  const msgKey = hkdfExpandKey(masterKey, salt, timePayload.timeMetadata);
   const alg = resolveCipherAlg(timePayload.timeMetadata.cipherId);
+  const msgKey = hkdfExpandKey(masterKey, salt, timePayload.timeMetadata);
 
   return new Promise((resolve, reject) => {
     try {

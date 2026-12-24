@@ -37,13 +37,17 @@ const encryptOne = async (item, secretKey, masterKey, compressionLevel, options)
   } finally { if (mk) mk.fill(0); }
 };
 
-const decryptOneV5 = async (payload, masterKey) => {
+const decryptOneV5 = async (payload, masterKey, options) => {
   let mk = null;
   try {
     mk = hkdfExpandKey(masterKey, payload.salt, payload.timeMetadata);
     if (!verifyMacHash(payload.body, payload.dataHash, payload.integritySalt, mk)) throw new Error('Data integrity check failed');
 
     const dec = decryptAEAD(payload.ciphertext, mk, payload.iv, payload.tag, payload.timeMetadata.cipherId, payload.header);
+
+    // Policy check only after the payload is authenticated
+    validateFreshness(payload, options);
+
     const plain = await restorePlaintext(payload, dec);
     if (plain.length > MAX_PLAINTEXT_SIZE) throw new Error('Payload too large');
     return normalizeDecryptedOutput(payload, plain);
@@ -53,19 +57,24 @@ const decryptOneV5 = async (payload, masterKey) => {
 const decryptOneLegacy = async (payload, secretKey, options) => {
   validateLegacyPolicy(payload, options);
   const useKeyed = hasKeyedMacIntegrity(payload);
-
-  if (!useKeyed && !(await verifyHash(payload.body, payload.dataHash, payload.argon2Salt, resolveHashAuthKey(payload, secretKey)))) {
-    throw new Error('Data integrity check failed');
-  }
-
-  validateFreshness(payload, options);
   let key = null;
 
   try {
     key = await derivePayloadKey(secretKey, payload.salt, payload.timeMetadata);
-    if (useKeyed && !verifyMacHash(payload.body, payload.dataHash, payload.argon2Salt, key)) throw new Error('Data integrity check failed');
+
+    if (useKeyed && !verifyMacHash(payload.body, payload.dataHash, payload.argon2Salt, key)) {
+      throw new Error('Data integrity check failed');
+    }
+
+    if (!useKeyed && !(await verifyHash(payload.body, payload.dataHash, payload.argon2Salt, resolveHashAuthKey(payload, secretKey)))) {
+      throw new Error('Data integrity check failed');
+    }
 
     const dec = decrypt(payload.encrypted, key, payload.iv1, payload.iv2, payload.iv3, payload.iv4, payload.iv5, payload.tag1, payload.header);
+
+    // Policy check only after the payload is authenticated
+    validateFreshness(payload, options);
+
     const plain = await restorePlaintext(payload, dec);
     if (plain.length > MAX_PLAINTEXT_SIZE) throw new Error('Payload too large');
     return normalizeDecryptedOutput(payload, plain);
@@ -75,7 +84,7 @@ const decryptOneLegacy = async (payload, secretKey, options) => {
 const decryptOne = async (item, secretKey, masterKey, options) => {
   if (item == null) return null;
   const payload = parsePayload(decodePayload(item));
-  return isV5(payload) ? decryptOneV5(payload, masterKey) : decryptOneLegacy(payload, secretKey, options);
+  return isV5(payload) ? decryptOneV5(payload, masterKey, options) : decryptOneLegacy(payload, secretKey, options);
 };
 
 module.exports = { encryptOne, decryptOne };

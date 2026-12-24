@@ -6,6 +6,7 @@ const {
   CIPHER_AES_256_GCM, CIPHER_CHACHA20_POLY1305
 } = require('../../constants');
 const { detectDefaultCipher } = require('../encryption');
+const { OptionError } = require('../errors');
 
 const HEADER_STEP_OFFSET = 6;
 const HEADER_ISSUED_AT_OFFSET = 10;
@@ -75,15 +76,31 @@ const parseHeader = (header) => {
 
 exports.parseHeader = parseHeader;
 
+const normalizeCipherId = (value) => {
+  if (value !== CIPHER_AES_256_GCM && value !== CIPHER_CHACHA20_POLY1305) {
+    throw new RangeError('cipherId must be a supported cipher');
+  }
+  return value;
+};
+
 exports.createTimeHeader = (options = {}) => {
-  const issuedAt = normalizeUnixSeconds(options.issuedAtUnix ?? options.issuedAt ?? Math.floor(Date.now() / 1000), 'issuedAt');
-  const stepSeconds = normalizeTimeStep(options.timeStepSeconds ?? options.stepSeconds ?? DEFAULT_TIME_STEP_SECONDS);
+  let issuedAt;
+  let stepSeconds;
+  let cipherId;
+
+  // Values coming from the caller are option errors, not payload errors
+  try {
+    issuedAt = normalizeUnixSeconds(options.issuedAtUnix ?? options.issuedAt ?? Math.floor(Date.now() / 1000), 'issuedAt');
+    stepSeconds = normalizeTimeStep(options.timeStepSeconds ?? options.stepSeconds ?? DEFAULT_TIME_STEP_SECONDS);
+    cipherId = normalizeCipherId(options.cipherId ?? detectDefaultCipher());
+  } catch (err) {
+    throw new OptionError(err.message);
+  }
   let flags = PAYLOAD_FLAGS_NONE;
 
-  if (options.isBinary) flags |= PAYLOAD_FLAG_BINARY;
+  if (options.isBinary === true) flags |= PAYLOAD_FLAG_BINARY;
   if (options.isCompressed === false) flags |= PAYLOAD_FLAG_RAW;
 
-  const cipherId = options.cipherId ?? detectDefaultCipher();
   const header = Buffer.allocUnsafe(PAYLOAD_HEADER_SIZE_V5);
 
   PAYLOAD_MAGIC.copy(header, 0);

@@ -1,5 +1,6 @@
 const zlib = require('zlib');
 const lzma = require('lzma-native');
+const { MAX_DECOMPRESSED_SIZE } = require('../constants');
 
 const toInputBuffer = (data) =>
   Buffer.isBuffer(data) ? data : Buffer.from(data, 'utf8');
@@ -43,16 +44,58 @@ exports.compress = async (data, compressionLevel = 3, isText = true) => {
   }
 };
 
-exports.decompress = async (data) => {
-  try {
-    const lzmaDecompressed = await lzma.decompress(data);
+// Streaming LZMA decode with a hard output ceiling: the stream is destroyed as soon
+// as the budget is exceeded, so a small payload can never expand into gigabytes.
+const decompressLzmaCapped = (data, maxOutputLength) => new Promise((resolve, reject) => {
+  const decoder = lzma.createDecompressor();
+  const chunks = [];
+  let total = 0;
+  let settled = false;
 
-    const brotliDecompressed = await new Promise((resolve, reject) => {
-      zlib.brotliDecompress(lzmaDecompressed, (err, decompressed) => {
-        if (err) reject(err);
-        if (!err) resolve(decompressed);
-      });
-    });
+  const fail = (err) => {
+    if (settled) return;
+    settled = true;
+    try { decoder.destroy(); } catch (e) { /* already gone */ }
+    reject(err);
+  };
+
+  decoder.on('data', (chunk) => {
+    if (settled) return;
+    total += chunk.length;
+    if (total > maxOutputLength) {
+      fail(new Error('Decompressed data exceeds the size limit'));
+      return;
+    }
+    chunks.push(chunk);
+  });
+
+  decoder.on('error', fail);
+  decoder.on('end', () => {
+    if (settled) return;
+    settled = true;
+    resolve(Buffer.concat(chunks, total));
+  });
+
+  decoder.end(data);
+});
+
+const decompressBrotliCapped = (data, maxOutputLength) => new Promise((resolve, reject) => {
+  zlib.brotliDecompress(data, { maxOutputLength }, (err, decompressed) => {
+    if (err) reject(err);
+    else resolve(decompressed);
+  });
+});
+
+exports.decompress = async (data, maxOutputLength = MAX_DECOMPRESSED_SIZE) => {
+  try {
+    if (!Number.isSafeInteger(maxOutputLength) || maxOutputLength < 1) {
+      throw new RangeError('maxOutputLength must be a positive safe integer');
+    }
+
+    // Never allow a caller to raise the ceiling above the configured hard limit
+    const budget = Math.min(maxOutputLength, MAX_DECOMPRESSED_SIZE);
+    const lzmaDecompressed = await decompressLzmaCapped(toInputBuffer(data), budget);
+    const brotliDecompressed = await decompressBrotliCapped(lzmaDecompressed, budget);
 
     return brotliDecompressed;
   } catch (error) {

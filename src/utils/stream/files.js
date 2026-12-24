@@ -8,6 +8,7 @@ const { encryptStreamV5 } = require('./encrypt');
 const { decryptStream, decryptStreamV5 } = require('./decrypt');
 const { normalizeDecryptedOutput, restorePlaintext, hasKeyedMacIntegrity, isV5, resolveHashAuthKey } = require('./shared');
 const { ARGON2_SALT_SIZE, MAX_BUFFERED_FILE_SIZE } = require('../../constants');
+const { isOptionError } = require('../errors');
 
 // encryptFile (V5 only, via single AEAD stream)
 exports.encryptFile = async (data, secretKey, masterKey, options = {}) => {
@@ -30,7 +31,7 @@ exports.encryptFile = async (data, secretKey, masterKey, options = {}) => {
     try {
       return buildPayload(body, integritySalt, macHash(body, integritySalt, msgKey));
     } finally { msgKey.fill(0); }
-  } catch (e) { throw new Error('Stream encryption failed'); }
+  } catch (e) { if (isOptionError(e)) throw e; throw new Error('Stream encryption failed'); }
 };
 
 // decryptFile (V5 + legacy)
@@ -41,7 +42,11 @@ exports.decryptFile = async (ciphertext, secretKey, masterKey, options = {}) => 
 
     if (isV5(payload)) {
       const decrypted = await decryptStreamV5(payload, masterKey, onProgress);
-      const plaintext = await restorePlaintext(payload, decrypted);
+
+      // Policy check only after the payload is authenticated
+      validateFreshness(payload, options);
+
+      const plaintext = await restorePlaintext(payload, decrypted, MAX_BUFFERED_FILE_SIZE);
       if (plaintext.length > MAX_BUFFERED_FILE_SIZE) throw new Error('Payload too large');
       return normalizeDecryptedOutput(payload, plaintext);
     }
@@ -55,16 +60,18 @@ exports.decryptFile = async (ciphertext, secretKey, masterKey, options = {}) => 
       }
     }
 
-    validateFreshness(payload, options);
-
     const decrypted = await decryptStream({
+      version: payload.version,
       salt: payload.salt, iv1: payload.iv1, iv2: payload.iv2, iv3: payload.iv3, iv4: payload.iv4, iv5: payload.iv5,
       encrypted: payload.encrypted, tag1: payload.tag1, header: payload.header, timeMetadata: payload.timeMetadata,
       body: payload.body, dataHash: payload.dataHash, argon2Salt: payload.argon2Salt
     }, secretKey, onProgress);
 
-    const plaintext = await restorePlaintext(payload, decrypted);
+    // Policy check only after the payload is authenticated
+    validateFreshness(payload, options);
+
+    const plaintext = await restorePlaintext(payload, decrypted, MAX_BUFFERED_FILE_SIZE);
     if (plaintext.length > MAX_BUFFERED_FILE_SIZE) throw new Error('Payload too large');
     return normalizeDecryptedOutput(payload, plaintext);
-  } catch (e) { throw new Error('Stream decryption failed'); }
+  } catch (e) { if (isOptionError(e)) throw e; throw new Error('Stream decryption failed'); }
 };

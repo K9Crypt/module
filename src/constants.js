@@ -36,11 +36,15 @@ module.exports = {
   MAX_BUFFERED_FILE_SIZE: 16 * 1024 * 1024,
   MAX_PLAINTEXT_SIZE: 100 * 1024 * 1024,
   MAX_CIPHERTEXT_SIZE: 200 * 1024 * 1024,
+  // Hard ceiling for the decompressed output; bounds decompression-bomb memory use
+  MAX_DECOMPRESSED_SIZE: 100 * 1024 * 1024,
   // salt(32) + 5*iv(80) + min_encrypted(1) + tag(16) + argon2Salt(16) + argon2Hash(64) = 209
   MIN_PAYLOAD_SIZE: 209,
   // v2 prepends authenticated time metadata: magic(4) + version(1) + flags(1) + step(4) + issuedAt(8)
   MIN_V2_PAYLOAD_SIZE: 227,
-  // v5: header(19) + salt(32) + iv(12) + min_ciphertext(1) + tag(16) + integritySalt(16) + dataHash(64) = 160
-  MIN_V5_PAYLOAD_SIZE: 160,
+  // v5: header(19) + salt(32) + iv(12) + tag(16) + integritySalt(16) + dataHash(64) = 159
+  // NOTE: the ciphertext may be 0 bytes (empty plaintext), so 159 is the real lower bound.
+  // It was 160 before, which made every "encrypt('')" payload undecryptable.
+  MIN_V5_PAYLOAD_SIZE: 159,
   MASTER_KEY_SALT: Buffer.from('6b3963727970743a76353a6d61737465722d6b65792d73616c743a7631', 'hex')
 };

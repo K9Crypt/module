@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { PBKDF2_ITERATIONS, KEY_SIZE, PEPPER, SALT_SIZE } = require('../constants');
+const { PBKDF2_ITERATIONS, KEY_SIZE, PEPPER, SALT_SIZE, MAX_TIME_STEP_SECONDS } = require('../constants');
 
 const TIME_KEY_CONTEXT = Buffer.from('k9crypt:time-key:v1', 'utf8');
 const HKDF_INFO_PREFIX = Buffer.from('k9crypt:v5:hkdf:v1', 'utf8');
@@ -37,7 +37,7 @@ exports.deriveTimeScopedKey = (baseKey, timeMetadata) => {
     throw new TypeError('timeMetadata must include safe integer stepSeconds and issuedAt');
   }
 
-  if (timeMetadata.stepSeconds < 1 || timeMetadata.issuedAt < 0) {
+  if (timeMetadata.stepSeconds < 1 || timeMetadata.stepSeconds > MAX_TIME_STEP_SECONDS || timeMetadata.issuedAt < 0) {
     throw new RangeError('timeMetadata contains invalid values');
   }
 
@@ -64,10 +64,11 @@ exports.derivePayloadKey = async (password, salt, timeMetadata = null) => {
     return baseKey;
   }
 
-  const finalKey = exports.deriveTimeScopedKey(baseKey, timeMetadata);
-  baseKey.fill(0);
-
-  return finalKey;
+  try {
+    return exports.deriveTimeScopedKey(baseKey, timeMetadata);
+  } finally {
+    baseKey.fill(0);
+  }
 };
 
 exports.hkdfExpandKey = (masterKey, salt, timeMetadata) => {
@@ -75,8 +76,16 @@ exports.hkdfExpandKey = (masterKey, salt, timeMetadata) => {
     throw new TypeError('masterKey must be a 32-byte Buffer');
   }
 
+  if (!Buffer.isBuffer(salt) || salt.length !== SALT_SIZE) {
+    throw new TypeError('salt must be a 32-byte Buffer');
+  }
+
   if (!timeMetadata || !Number.isSafeInteger(timeMetadata.stepSeconds) || !Number.isSafeInteger(timeMetadata.issuedAt)) {
     throw new TypeError('timeMetadata must include safe integer stepSeconds and issuedAt');
+  }
+
+  if (timeMetadata.stepSeconds < 1 || timeMetadata.stepSeconds > MAX_TIME_STEP_SECONDS || timeMetadata.issuedAt < 0) {
+    throw new RangeError('timeMetadata contains invalid values');
   }
 
   const bucket = Math.floor(timeMetadata.issuedAt / timeMetadata.stepSeconds);

@@ -1,5 +1,6 @@
 const os = require('os');
 const { encryptOne, decryptOne } = require('./core');
+const { isOptionError } = require('../errors');
 
 const DEFAULT_MAX = os.cpus().length;
 
@@ -26,7 +27,7 @@ exports.encryptMany = async (dataArray, secretKey, masterKey, options = {}) => {
     }
 
     return res;
-  } catch (e) { throw new Error('Batch encryption failed'); }
+  } catch (e) { if (isOptionError(e)) throw e; throw new Error('Batch encryption failed'); }
 };
 
 exports.decryptMany = async (ciphertextArray, secretKey, masterKey, options = {}) => {
@@ -42,6 +43,7 @@ exports.decryptMany = async (ciphertextArray, secretKey, masterKey, options = {}
       try {
         res.push(await decryptOne(ciphertextArray[i], secretKey, masterKey, options));
       } catch (e) {
+        if (isOptionError(e)) throw e;
         if (skip) { res.push(null); }
         else throw e;
       }
@@ -49,7 +51,7 @@ exports.decryptMany = async (ciphertextArray, secretKey, masterKey, options = {}
     }
 
     return res;
-  } catch (e) { throw new Error('Batch decryption failed'); }
+  } catch (e) { if (isOptionError(e)) throw e; throw new Error('Batch decryption failed'); }
 };
 
 exports.encryptManyParallel = async (dataArray, secretKey, masterKey, options = {}) => {
@@ -72,7 +74,7 @@ exports.encryptManyParallel = async (dataArray, secretKey, masterKey, options = 
     }
 
     return res;
-  } catch (e) { throw new Error('Parallel batch encryption failed'); }
+  } catch (e) { if (isOptionError(e)) throw e; throw new Error('Parallel batch encryption failed'); }
 };
 
 exports.decryptManyParallel = async (ciphertextArray, secretKey, masterKey, options = {}) => {
@@ -89,12 +91,12 @@ exports.decryptManyParallel = async (ciphertextArray, secretKey, masterKey, opti
       const r = await Promise.all(batch.map(async (item, idx) => {
         const ai = i + idx;
         try { return { index: ai, result: await decryptOne(item, secretKey, masterKey, options) }; }
-        catch (e) { if (skip) return { index: ai, result: null }; throw e; }
+        catch (e) { if (isOptionError(e)) throw e; if (skip) return { index: ai, result: null }; throw e; }
       }));
 
       for (const x of r) res[x.index] = x.result;
     }
 
     return res;
-  } catch (e) { throw new Error('Parallel batch decryption failed'); }
+  } catch (e) { if (isOptionError(e)) throw e; throw new Error('Parallel batch decryption failed'); }
 };
