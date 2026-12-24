@@ -1,6 +1,6 @@
 {
   "name": "k9crypt",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "A special encryption algorithm created for K9Crypt.",
   "main": "index.js",
   "files": [
